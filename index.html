@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SakuMapel - Catatan & Jadwal Sekolah</title>
+
+  <!-- Memuat Tailwind CSS untuk tata letak responsif -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Memuat font Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+
+    .sembunyikan-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .sembunyikan-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+  <!-- Pembungkus utama aplikasi mobile-first -->
+  <div class="w-full max-w-md mx-auto min-h-screen bg-slate-50 shadow-xl flex flex-col relative">
+
+    <!-- Banner notifikasi lokal -->
+    <div id="banner-notif" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-lg text-xs font-medium flex items-center justify-between gap-2">
+      <span id="teks-notif">Pemberitahuan</span>
+      <button type="button" onclick="sembunyikanNotif()" class="text-slate-300 hover:text-white font-bold px-1">✕</button>
+    </div>
+
+    <!-- Splash Screen singkat saat awal membuka aplikasi -->
+    <div id="layar-splash" class="fixed inset-0 z-40 bg-slate-100 flex justify-center">
+      <div class="w-full max-w-md min-h-screen bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 text-white flex flex-col justify-between items-center p-8">
+        <div></div>
+        <div class="text-center space-y-3">
+          <div class="w-20 h-20 mx-auto rounded-3xl bg-white/15 flex items-center justify-center text-4xl shadow-lg">
+            📘
+          </div>
+          <h1 class="text-3xl font-extrabold tracking-tight">SakuMapel</h1>
+          <p class="text-sm text-blue-100 max-w-xs leading-relaxed">
+            Catatan pelajaran, foto papan tulis, dan jadwal sekolah dalam penyimpanan lokal.
+          </p>
+        </div>
+        <p class="text-xs text-blue-200 pb-4">Memuat data lokal...</p>
+      </div>
+    </div>
+
+    <!-- Area konten utama yang berubah sesuai navigasi -->
+    <main id="konten-utama" class="flex-1 pb-24"></main>
+
+    <!-- Navigasi bawah utama -->
+    <nav id="navigasi-bawah" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t border-slate-200 px-4 py-2.5 grid grid-cols-3 gap-2 z-30">
+      <button type="button" id="tab-beranda" onclick="gantiTab('beranda')" class="py-2 px-3 rounded-xl text-xs font-bold bg-blue-50 text-blue-800 flex flex-col items-center gap-1">
+        <span>📚</span>
+        <span>Mapel</span>
+      </button>
+      <button type="button" id="tab-jadwal" onclick="gantiTab('jadwal')" class="py-2 px-3 rounded-xl text-xs font-medium text-slate-500 hover:bg-slate-100 flex flex-col items-center gap-1">
+        <span>🗓️</span>
+        <span>Jadwal</span>
+      </button>
+      <button type="button" id="tab-profil" onclick="gantiTab('profil')" class="py-2 px-3 rounded-xl text-xs font-medium text-slate-500 hover:bg-slate-100 flex flex-col items-center gap-1">
+        <span>⚙️</span>
+        <span>Data</span>
+      </button>
+    </nav>
+
+    <!-- Modal serbaguna untuk form tambah/edit dan konfirmasi hapus -->
+    <div id="wadah-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 items-end sm:items-center justify-center p-0 sm:p-4">
+      <div id="isi-modal" class="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 max-h-[90vh] overflow-y-auto shadow-2xl"></div>
+    </div>
+
+    <!-- Modal lihat foto ukuran penuh -->
+    <div id="wadah-foto-penuh" onclick="tutupFotoPenuh()" class="hidden fixed inset-0 z-50 bg-black/90 flex-col items-center justify-center p-4">
+      <button type="button" onclick="tutupFotoPenuh()" class="mb-3 px-4 py-1.5 rounded-full bg-white/15 text-white text-xs font-semibold">
+        Tutup Foto ✕
+      </button>
+      <img id="gambar-foto-penuh" src="" alt="Foto catatan ukuran penuh" class="max-w-full max-h-[80vh] object-contain rounded-2xl" />
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. KONFIGURASI PENYIMPANAN LOKAL (LOCALSTORAGE + INDEXEDDB UNTUK FOTO)
+    // =========================================================================
+    const NAMA_DB = 'SakuMapelDB_V2';
+    const VERSI_DB = 1;
+    const STORE_FOTO = 'foto_catatan';
+
+    const DAFTAR_HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+    const PILIHAN_WARNA = [
+      { label: 'Biru', badge: 'bg-blue-100 text-blue-800', avatar: 'bg-blue-700 text-white' },
+      { label: 'Hijau', badge: 'bg-emerald-100 text-emerald-800', avatar: 'bg-emerald-600 text-white' },
+      { label: 'Ungu', badge: 'bg-indigo-100 text-indigo-800', avatar: 'bg-indigo-600 text-white' },
+      { label: 'Oranye', badge: 'bg-amber-100 text-amber-800', avatar: 'bg-amber-600 text-white' },
+      { label: 'Merah', badge: 'bg-rose-100 text-rose-800', avatar: 'bg-rose-600 text-white' }
+    ];
+
+    const DATA_AWAL_PROFIL = {
+      nama: 'Siswa SakuMapel',
+      kelas: 'XII PPLG 1',
+      sekolah: 'SMK Informatika CBI'
+    };
+
+    const DATA_AWAL_MAPEL = [
+      { id: 'mpl-1', nama: 'Pemrograman Perangkat Bergerak', guru: 'Bapak M. Ramadhany Putra, S.Kom', warna: 0 },
+      { id: 'mpl-2', nama: 'Basis Data', guru: 'Ibu Siti Rahmawati, S.Kom', warna: 1 },
+      { id: 'mpl-3', nama: 'Matematika', guru: 'Bapak Ahmad Fauzi, S.Pd', warna: 2 }
+    ];
+
+    const DATA_AWAL_JADWAL = [
+      { id: 'jdw-1', mapelId: 'mpl-1', hari: 'Senin', jamMulai: '07:30', jamSelesai: '09:30', ruang: 'Lab RPL 1' },
+      { id: 'jdw-2', mapelId: 'mpl-2', hari: 'Senin', jamMulai: '09:45', jamSelesai: '11:45', ruang: 'Lab RPL 2' },
+      { id: 'jdw-3', mapelId: 'mpl-3', hari: 'Selasa', jamMulai: '07:30', jamSelesai: '09:00', ruang: 'Kelas XII-1' }
+    ];
+
+    const DATA_AWAL_CATATAN = [
+      {
+        id: 'ctt-1',
+        mapelId: 'mpl-1',
+        judul: 'Pengenalan Penyimpanan Lokal',
+        isi: 'Data teks disimpan pada LocalStorage, sedangkan gambar disimpan pada IndexedDB agar aplikasi tetap berjalan offline di perangkat.',
+        tanggal: '2026-12-06',
+        fotoId: null
+      }
+    ];
+
+    const DATA_AWAL_TUGAS = [
+      {
+        id: 'tgs-1',
+        mapelId: 'mpl-1',
+        judul: 'Menyusun dokumentasi aplikasi dan laporan proyek',
+        selesai: false
+      }
+    ];
+
+    // Membuka koneksi IndexedDB untuk menyimpan foto catatan secara lokal
+    function bukaDatabaseFoto() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          resolve(null);
+          return;
+        }
+        const request = window.indexedDB.open(NAMA_DB, VERSI_DB);
+        request.onupgradeneeded = (event) => {
+          const db = event.target.result;
+          if (!db.objectStoreNames.contains(STORE_FOTO)) {
+            db.createObjectStore(STORE_FOTO, { keyPath: 'id' });
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    async function simpanFotoLokal(id, dataUrl) {
+      try {
+        const db = await bukaDatabaseFoto();
+        if (!db) return false;
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_FOTO, 'readwrite');
+          tx.objectStore(STORE_FOTO).put({ id, dataUrl });
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (err) {
+        console.error('Gagal menyimpan foto:', err);
+        return false;
+      }
+    }
+
+    async function ambilFotoLokal(id) {
+      if (!id) return null;
+      try {
+        const db = await bukaDatabaseFoto();
+        if (!db) return null;
+        return await new Promise((resolve) => {
+          const tx = db.transaction(STORE_FOTO, 'readonly');
+          const req = tx.objectStore(STORE_FOTO).get(id);
+          req.onsuccess = () => resolve(req.result ? req.result.dataUrl : null);
+          req.onerror = () => resolve(null);
+        });
+      } catch (err) {
+        console.error('Gagal mengambil foto:', err);
+        return null;
+      }
+    }
+
+    async function hapusFotoLokal(id) {
+      if (!id) return;
+      try {
+        const db = await bukaDatabaseFoto();
+        if (!db) return;
+        const tx = db.transaction(STORE_FOTO, 'readwrite');
+        tx.objectStore(STORE_FOTO).delete(id);
+      } catch (err) {
+        console.error('Gagal menghapus foto:', err);
+      }
+    }
+
+    // Mengompres foto agar ukuran penyimpanan di perangkat tetap ringan
+    function kompresGambar(file, lebarMaks = 900, kualitas = 0.72) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let lebar = img.width;
+            let tinggi = img.height;
+            if (lebar > lebarMaks) {
+              tinggi = Math.round((tinggi * lebarMaks) / lebar);
+              lebar = lebarMaks;
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = lebar;
+            canvas.height = tinggi;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, lebar, tinggi);
+            resolve(canvas.toDataURL('image/jpeg', kualitas));
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // =========================================================================
+    // 2. STATE APLIKASI & UTILITAS KEAMANAN TEKS
+    // =========================================================================
+    function ambilNamaHariIni() {
+      const namaHari = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      const hariSekarang = namaHari[new Date().getDay()];
+      return DAFTAR_HARI.includes(hariSekarang) ? hariSekarang : 'Senin';
+    }
+
+    function muatStorage(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (err) {
+        console.error('Gagal membaca localStorage:', key, err);
+        return fallback;
+      }
+    }
+
+    let state = {
+      tabAktif: 'beranda',
+      mapelTerpilihId: null,
+      subTabMapel: 'catatan',
+      hariTerpilih: ambilNamaHariIni(),
+      kataCari: '',
+      profil: muatStorage('sakumapel_v2_profil', DATA_AWAL_PROFIL),
+      mapelList: muatStorage('sakumapel_v2_mapel', DATA_AWAL_MAPEL),
+      jadwalList: muatStorage('sakumapel_v2_jadwal', DATA_AWAL_JADWAL),
+      catatanList: muatStorage('sakumapel_v2_catatan', DATA_AWAL_CATATAN),
+      tugasList: muatStorage('sakumapel_v2_tugas', DATA_AWAL_TUGAS),
+      fotoDraftDataUrl: null,
+      hapusFotoLama: false,
+      warnaDraft: 0
+    };
+
+    function simpanSemuaStorage() {
+      try {
+        localStorage.setItem('sakumapel_v2_profil', JSON.stringify(state.profil));
+        localStorage.setItem('sakumapel_v2_mapel', JSON.stringify(state.mapelList));
+        localStorage.setItem('sakumapel_v2_jadwal', JSON.stringify(state.jadwalList));
+        localStorage.setItem('sakumapel_v2_catatan', JSON.stringify(state.catatanList));
+        localStorage.setItem('sakumapel_v2_tugas', JSON.stringify(state.tugasList));
+      } catch (err) {
+        console.error('Gagal menyimpan ke localStorage:', err);
+        tampilkanNotif('Penyimpanan browser penuh.');
+      }
+    }
+
+    function escapeHTML(teks) {
+      if (!teks) return '';
+      return String(teks)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    let timerNotif = null;
+    function tampilkanNotif(pesan) {
+      const banner = document.getElementById('banner-notif');
+      const teks = document.getElementById('teks-notif');
+      teks.textContent = pesan;
+      banner.classList.remove('hidden');
+      clearTimeout(timerNotif);
+      timerNotif = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 2600);
+    }
+
+    function sembunyikanNotif() {
+      document.getElementById('banner-notif').classList.add('hidden');
+    }
+
+    function bukaModal(html) {
+      const wadah = document.getElementById('wadah-modal');
+      const isi = document.getElementById('isi-modal');
+      isi.innerHTML = html;
+      wadah.classList.remove('hidden');
+      wadah.classList.add('flex');
+    }
+
+    function tutupModal() {
+      const wadah = document.getElementById('wadah-modal');
+      wadah.classList.add('hidden');
+      wadah.classList.remove('flex');
+      state.fotoDraftDataUrl = null;
+      state.hapusFotoLama = false;
+    }
+
+    async function bukaFotoPenuh(fotoId) {
+      const src = await ambilFotoLokal(fotoId);
+      if (!src) {
+        tampilkanNotif('Foto tidak ditemukan di penyimpanan lokal.');
+        return;
+      }
+      document.getElementById('gambar-foto-penuh').src = src;
+      const wadah = document.getElementById('wadah-foto-penuh');
+      wadah.classList.remove('hidden');
+      wadah.classList.add('flex');
+    }
+
+    function tutupFotoPenuh() {
+      const wadah = document.getElementById('wadah-foto-penuh');
+      wadah.classList.add('hidden');
+      wadah.classList.remove('flex');
+      document.getElementById('gambar-foto-penuh').src = '';
+    }
+
+    // Mengisi sumber gambar pada elemen yang memiliki atribut data-foto-id
+    async function muatGambarTersimpan() {
+      const elemenFoto = document.querySelectorAll('img[data-foto-id]');
+      for (const img of elemenFoto) {
+        const fotoId = img.getAttribute('data-foto-id');
+        if (fotoId) {
+          const dataUrl = await ambilFotoLokal(fotoId);
+          if (dataUrl) {
+            img.src = dataUrl;
+            img.classList.remove('hidden');
+          }
+        }
+      }
+    }
+
+    // =========================================================================
+    // 3. NAVIGASI & RENDER HALAMAN
+    // =========================================================================
+    function gantiTab(tabBaru) {
+      state.tabAktif = tabBaru;
+      state.mapelTerpilihId = null;
+      renderAplikasi();
+    }
+
+    function masukKeMapel(mapelId, subTab = 'catatan') {
+      state.mapelTerpilihId = mapelId;
+      state.subTabMapel = subTab;
+      renderAplikasi();
+    }
+
+    function keluarDariMapel() {
+      state.mapelTerpilihId = null;
+      state.subTabMapel = 'catatan';
+      renderAplikasi();
+    }
+
+    function gantiSubTabMapel(subTab) {
+      state.subTabMapel = subTab;
+      renderAplikasi();
+    }
+
+    function pilihHariJadwal(hari) {
+      state.hariTerpilih = hari;
+      renderAplikasi();
+    }
+
+    function perbaruiPencarian(nilai) {
+      state.kataCari = nilai;
+      renderAplikasi();
+      const input = document.getElementById('kolom-cari-mapel');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(nilai.length, nilai.length);
+      }
+    }
+
+    function renderAplikasi() {
+      const konten = document.getElementById('konten-utama');
+      const navBawah = document.getElementById('navigasi-bawah');
+
+      // Perbarui gaya tombol navigasi bawah
+      const daftarTab = ['beranda', 'jadwal', 'profil'];
+      daftarTab.forEach((namaTab) => {
+        const tombol = document.getElementById('tab-' + namaTab);
+        if (!tombol) return;
+        if (state.tabAktif === namaTab && !state.mapelTerpilihId) {
+          tombol.className = 'py-2 px-3 rounded-xl text-xs font-bold bg-blue-50 text-blue-800 flex flex-col items-center gap-1';
+        } else {
+          tombol.className = 'py-2 px-3 rounded-xl text-xs font-medium text-slate-500 hover:bg-slate-100 flex flex-col items-center gap-1';
+        }
+      });
+
+      if (state.mapelTerpilihId) {
+        const mapel = state.mapelList.find((m) => m.id === state.mapelTerpilihId);
+        if (mapel) {
+          navBawah.classList.add('hidden');
+          konten.innerHTML = renderDetailMapel(mapel);
+          muatGambarTersimpan();
+          return;
+        }
+        state.mapelTerpilihId = null;
+      }
+
+      navBawah.classList.remove('hidden');
+
+      if (state.tabAktif === 'beranda') {
+        konten.innerHTML = renderBeranda();
+      } else if (state.tabAktif === 'jadwal') {
+        konten.innerHTML = renderJadwal();
+      } else {
+        konten.innerHTML = renderProfilData();
+      }
+
+      muatGambarTersimpan();
+    }
+
+    // =========================================================================
+    // 4. TAMPILAN BERANDA (JADWAL HARI INI & DAFTAR MATA PELAJARAN)
+    // =========================================================================
+    function renderBeranda() {
+      const hariIni = ambilNamaHariIni();
+      const jadwalHariIni = state.jadwalList
+        .filter((j) => j.hari === hariIni)
+        .sort((a, b) => a.jamMulai.localeCompare(b.jamMulai));
+
+      const mapelTersaring = state.mapelList.filter((m) => {
+        const k = state.kataCari.toLowerCase();
+        return m.nama.toLowerCase().includes(k) || m.guru.toLowerCase().includes(k);
+      });
+
+      const htmlJadwalHariIni = jadwalHariIni.length === 0
+        ? `<div class="bg-white border border-slate-200 rounded-2xl p-4 text-center">
+            <p class="text-xs text-slate-500 mb-2.5">Belum ada jadwal untuk hari ${hariIni}.</p>
+            <button type="button" onclick="bukaModalJadwal(null, '${state.mapelList[0]?.id || ''}', '${hariIni}')" class="px-3.5 py-2 rounded-xl bg-blue-50 text-blue-800 text-xs font-semibold hover:bg-blue-100">
+              + Tambah Jadwal ${hariIni}
+            </button>
+          </div>`
+        : `<div class="flex gap-3 overflow-x-auto pb-2 sembunyikan-scrollbar">
+            ${jadwalHariIni.map((jdw) => {
+              const mapel = state.mapelList.find((m) => m.id === jdw.mapelId);
+              const warna = PILIHAN_WARNA[mapel?.warna ?? 0];
+              return `
+                <div onclick="${mapel ? `masukKeMapel('${mapel.id}')` : ''}" class="min-w-[210px] bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm shrink-0 cursor-pointer hover:border-blue-300">
+                  <div class="flex items-center justify-between gap-2 mb-2">
+                    <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${warna.badge}">
+                      ${escapeHTML(jdw.jamMulai)} - ${escapeHTML(jdw.jamSelesai)}
+                    </span>
+                    <span class="text-[11px] text-slate-400 truncate">${escapeHTML(jdw.ruang)}</span>
+                  </div>
+                  <h4 class="text-sm font-bold text-slate-800 truncate">${escapeHTML(mapel?.nama || 'Mata Pelajaran')}</h4>
+                  <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHTML(mapel?.guru || '')}</p>
+                </div>
+              `;
+            }).join('')}
+          </div>`;
+
+      const htmlDaftarMapel = mapelTersaring.length === 0
+        ? `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-7 text-center">
+            <p class="text-sm font-semibold text-slate-700">Mata pelajaran belum tersedia</p>
+            <p class="text-xs text-slate-400 mt-1 mb-4">Tambahkan mata pelajaran untuk mulai mencatat materi, foto, dan jadwal.</p>
+            <button type="button" onclick="bukaModalMapel()" class="px-4 py-2.5 rounded-xl bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">
+              + Tambah Mata Pelajaran
+            </button>
+          </div>`
+        : `<div class="space-y-3">
+            ${mapelTersaring.map((m) => {
+              const warna = PILIHAN_WARNA[m.warna ?? 0];
+              const jmlCatatan = state.catatanList.filter((c) => c.mapelId === m.id).length;
+              const jmlFoto = state.catatanList.filter((c) => c.mapelId === m.id && c.fotoId).length;
+              const jmlJadwal = state.jadwalList.filter((j) => j.mapelId === m.id).length;
+
+              return `
+                <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
+                  <div class="flex items-start justify-between gap-2">
+                    <div onclick="masukKeMapel('${m.id}')" class="flex items-start gap-3 flex-1 min-w-0 cursor-pointer">
+                      <div class="w-11 h-11 rounded-2xl ${warna.avatar} flex items-center justify-center font-bold text-sm shrink-0">
+                        ${escapeHTML(m.nama.slice(0, 2).toUpperCase())}
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <h4 class="text-sm font-bold text-slate-800 leading-snug">${escapeHTML(m.nama)}</h4>
+                        <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHTML(m.guru)}</p>
+                        <div class="flex flex-wrap gap-1.5 mt-2">
+                          <span class="text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium">
+                            📝 ${jmlCatatan} Catatan
+                          </span>
+                          <span class="text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium">
+                            🖼️ ${jmlFoto} Foto
+                          </span>
+                          <span class="text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-medium">
+                            🕒 ${jmlJadwal} Jadwal
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" onclick="bukaModalMapel('${m.id}')" title="Edit Mata Pelajaran" class="p-2 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 text-xs">
+                        ✏️
+                      </button>
+                      <button type="button" onclick="konfirmasiHapusMapel('${m.id}')" title="Hapus Mata Pelajaran" class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 text-xs">
+                        🗑️
+                      </button>
+                    </div>
+                  </div>
+                  <button type="button" onclick="masukKeMapel('${m.id}')" class="w-full mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-blue-800 hover:text-blue-950">
+                    <span>Buka catatan, foto & jadwal pelajaran</span>
+                    <span>→</span>
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>`;
+
+      return `
+        <div>
+          <header class="bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 text-white px-5 pt-6 pb-7 rounded-b-3xl shadow-md">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h1 class="text-lg font-extrabold tracking-tight">SakuMapel</h1>
+                <p class="text-xs text-blue-200">${escapeHTML(state.profil.sekolah)}</p>
+              </div>
+              <button type="button" onclick="gantiTab('profil')" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold">
+                ${escapeHTML(state.profil.kelas)}
+              </button>
+            </div>
+            <p class="text-xs text-blue-200">Halo, ${escapeHTML(state.profil.nama)}</p>
+            <h2 class="text-xl font-bold mt-0.5">Kelola mapel & catatanmu</h2>
+
+            <div class="grid grid-cols-3 gap-2.5 mt-4">
+              <div class="bg-white/10 rounded-2xl p-2.5 text-center">
+                <div class="text-lg font-extrabold">${state.mapelList.length}</div>
+                <div class="text-[11px] text-blue-200">Mapel</div>
+              </div>
+              <div class="bg-white/10 rounded-2xl p-2.5 text-center">
+                <div class="text-lg font-extrabold">${state.catatanList.length}</div>
+                <div class="text-[11px] text-blue-200">Catatan</div>
+              </div>
+              <div class="bg-white/10 rounded-2xl p-2.5 text-center">
+                <div class="text-lg font-extrabold">${jadwalHariIni.length}</div>
+                <div class="text-[11px] text-blue-200">Jadwal ${hariIni}</div>
+              </div>
+            </div>
+          </header>
+
+          <div class="px-5 mt-5 space-y-6">
+            <section>
+              <div class="flex items-center justify-between mb-2.5">
+                <h3 class="text-sm font-bold text-slate-800">Jadwal Hari Ini (${hariIni})</h3>
+                <button type="button" onclick="state.hariTerpilih='${hariIni}'; gantiTab('jadwal')" class="text-xs font-semibold text-blue-700 hover:underline">
+                  Semua Jadwal
+                </button>
+              </div>
+              ${htmlJadwalHariIni}
+            </section>
+
+            <section>
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <h3 class="text-sm font-bold text-slate-800">Daftar Mata Pelajaran</h3>
+                <button type="button" onclick="bukaModalMapel()" class="px-3.5 py-1.5 rounded-full bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">
+                  + Tambah Mapel
+                </button>
+              </div>
+
+              <input
+                id="kolom-cari-mapel"
+                type="text"
+                value="${escapeHTML(state.kataCari)}"
+                oninput="perbaruiPencarian(this.value)"
+                placeholder="Cari mata pelajaran atau nama guru..."
+                class="w-full px-3.5 py-2.5 mb-3 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+
+              ${htmlDaftarMapel}
+            </section>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 5. TAMPILAN DETAIL MATA PELAJARAN (CATATAN + FOTO, JADWAL, TUGAS)
+    // =========================================================================
+    function renderDetailMapel(mapel) {
+      const warna = PILIHAN_WARNA[mapel.warna ?? 0];
+      const catatanMapel = state.catatanList.filter((c) => c.mapelId === mapel.id);
+      const jadwalMapel = state.jadwalList
+        .filter((j) => j.mapelId === mapel.id)
+        .sort((a, b) => DAFTAR_HARI.indexOf(a.hari) - DAFTAR_HARI.indexOf(b.hari));
+      const tugasMapel = state.tugasList.filter((t) => t.mapelId === mapel.id);
+
+      let isiSubTab = '';
+
+      if (state.subTabMapel === 'catatan') {
+        isiSubTab = `
+          <div class="space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-slate-800">Catatan & Foto Pelajaran</h2>
+              <button type="button" onclick="bukaModalCatatan('${mapel.id}')" class="px-3.5 py-1.5 rounded-full bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">
+                + Tambah Catatan
+              </button>
+            </div>
+            ${
+              catatanMapel.length === 0
+                ? `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-7 text-center">
+                    <p class="text-sm font-semibold text-slate-700">Belum ada catatan untuk mapel ini</p>
+                    <p class="text-xs text-slate-400 mt-1 mb-4">Tambahkan catatan materi atau foto papan tulis/buku catatan.</p>
+                    <button type="button" onclick="bukaModalCatatan('${mapel.id}')" class="px-4 py-2 rounded-xl bg-blue-800 text-white text-xs font-semibold">
+                      + Buat Catatan Pertama
+                    </button>
+                  </div>`
+                : catatanMapel.map((ctt) => `
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5">
+                      <div class="flex items-start justify-between gap-2">
+                        <div>
+                          <span class="text-[11px] text-slate-400 font-medium">${escapeHTML(ctt.tanggal)}</span>
+                          <h3 class="text-sm font-bold text-slate-800 leading-snug">${escapeHTML(ctt.judul)}</h3>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" onclick="bukaModalCatatan('${mapel.id}', '${ctt.id}')" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 text-xs">✏️</button>
+                          <button type="button" onclick="konfirmasiHapusCatatan('${ctt.id}')" class="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 text-xs">🗑️</button>
+                        </div>
+                      </div>
+                      ${ctt.isi ? `<p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${escapeHTML(ctt.isi)}</p>` : ''}
+                      ${
+                        ctt.fotoId
+                          ? `<div class="pt-1">
+                              <img data-foto-id="${ctt.fotoId}" alt="Foto catatan ${escapeHTML(ctt.judul)}" onclick="bukaFotoPenuh('${ctt.fotoId}')" class="hidden w-full h-44 object-cover rounded-xl border border-slate-200 cursor-pointer" />
+                              <button type="button" onclick="bukaFotoPenuh('${ctt.fotoId}')" class="mt-1.5 text-[11px] font-semibold text-blue-700 hover:underline">
+                                🔍 Lihat foto ukuran penuh
+                              </button>
+                            </div>`
+                          : ''
+                      }
+                    </div>
+                  `).join('')
+            }
+          </div>
+        `;
+      } else if (state.subTabMapel === 'jadwal') {
+        isiSubTab = `
+          <div class="space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-slate-800">Jadwal Mata Pelajaran Ini</h2>
+              <button type="button" onclick="bukaModalJadwal(null, '${mapel.id}', '${ambilNamaHariIni()}')" class="px-3.5 py-1.5 rounded-full bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">
+                + Tambah Jadwal
+              </button>
+            </div>
+            ${
+              jadwalMapel.length === 0
+                ? `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-7 text-center">
+                    <p class="text-sm font-semibold text-slate-700">Belum ada jadwal untuk mapel ini</p>
+                  </div>`
+                : jadwalMapel.map((jdw) => `
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between gap-2">
+                      <div>
+                        <div class="text-sm font-bold text-slate-800">${escapeHTML(jdw.hari)}</div>
+                        <div class="text-xs text-slate-500 mt-0.5">${escapeHTML(jdw.jamMulai)} - ${escapeHTML(jdw.jamSelesai)} • ${escapeHTML(jdw.ruang)}</div>
+                      </div>
+                      <div class="flex items-center gap-1">
+                        <button type="button" onclick="bukaModalJadwal('${jdw.id}', '${mapel.id}', '${jdw.hari}')" class="p-2 rounded-lg hover:bg-slate-100 text-xs">✏️</button>
+                        <button type="button" onclick="konfirmasiHapusJadwal('${jdw.id}')" class="p-2 rounded-lg hover:bg-rose-50 text-xs">🗑️</button>
+                      </div>
+                    </div>
+                  `).join('')
+            }
+          </div>
+        `;
+      } else {
+        isiSubTab = `
+          <div class="space-y-3.5">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-slate-800">Daftar Tugas / PR</h2>
+              <button type="button" onclick="bukaModalTugas('${mapel.id}')" class="px-3.5 py-1.5 rounded-full bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">
+                + Tambah Tugas
+              </button>
+            </div>
+            ${
+              tugasMapel.length === 0
+                ? `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-7 text-center">
+                    <p class="text-sm font-semibold text-slate-700">Belum ada tugas pada mapel ini</p>
+                  </div>`
+                : tugasMapel.map((tgs) => `
+                    <div class="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm flex items-center justify-between gap-2">
+                      <button type="button" onclick="toggleStatusTugas('${tgs.id}')" class="flex items-center gap-2.5 text-left flex-1">
+                        <span class="text-base">${tgs.selesai ? '✅' : '⬜'}</span>
+                        <span class="text-xs font-semibold ${tgs.selesai ? 'line-through text-slate-400' : 'text-slate-800'}">
+                          ${escapeHTML(tgs.judul)}
+                        </span>
+                      </button>
+                      <button type="button" onclick="hapusTugas('${tgs.id}')" class="p-1.5 rounded-lg hover:bg-rose-50 text-xs">🗑️</button>
+                    </div>
+                  `).join('')
+            }
+          </div>
+        `;
+      }
+
+      return `
+        <div class="min-h-screen flex flex-col">
+          <header class="bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900 text-white px-5 pt-5 pb-6 rounded-b-3xl shadow-md">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <button type="button" onclick="keluarDariMapel()" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold">
+                ← Kembali
+              </button>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="bukaModalMapel('${mapel.id}')" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold">
+                  Edit Mapel
+                </button>
+                <button type="button" onclick="konfirmasiHapusMapel('${mapel.id}')" class="px-3 py-1.5 rounded-full bg-rose-500/80 hover:bg-rose-600 text-xs font-semibold">
+                  Hapus
+                </button>
+              </div>
+            </div>
+
+            <span class="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/20 text-white mb-1.5">
+              ${warna.label}
+            </span>
+            <h1 class="text-xl font-extrabold leading-snug">${escapeHTML(mapel.nama)}</h1>
+            <p class="text-xs text-blue-200 mt-1">${escapeHTML(mapel.guru)}</p>
+
+            <div class="grid grid-cols-3 gap-1.5 bg-black/20 p-1 rounded-2xl mt-4">
+              <button type="button" onclick="gantiSubTabMapel('catatan')" class="py-2 rounded-xl text-xs font-bold ${
+                state.subTabMapel === 'catatan' ? 'bg-white text-slate-900' : 'text-white/80'
+              }">
+                Catatan (${catatanMapel.length})
+              </button>
+              <button type="button" onclick="gantiSubTabMapel('jadwal')" class="py-2 rounded-xl text-xs font-bold ${
+                state.subTabMapel === 'jadwal' ? 'bg-white text-slate-900' : 'text-white/80'
+              }">
+                Jadwal (${jadwalMapel.length})
+              </button>
+              <button type="button" onclick="gantiSubTabMapel('tugas')" class="py-2 rounded-xl text-xs font-bold ${
+                state.subTabMapel === 'tugas' ? 'bg-white text-slate-900' : 'text-white/80'
+              }">
+                Tugas (${tugasMapel.length})
+              </button>
+            </div>
+          </header>
+
+          <div class="p-5 flex-1 pb-10">
+            ${isiSubTab}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 6. TAMPILAN JADWAL PELAJARAN MINGGUAN
+    // =========================================================================
+    function renderJadwal() {
+      const jadwalHari = state.jadwalList
+        .filter((j) => j.hari === state.hariTerpilih)
+        .sort((a, b) => a.jamMulai.localeCompare(b.jamMulai));
+
+      return `
+        <div>
+          <header class="bg-blue-900 text-white px-5 pt-6 pb-5 rounded-b-3xl shadow-md">
+            <div class="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <h1 class="text-lg font-extrabold">Jadwal Pelajaran</h1>
+                <p class="text-xs text-blue-200">Tambah, ubah, atau hapus jadwal per hari</p>
+              </div>
+              <button type="button" onclick="bukaModalJadwal(null, '${state.mapelList[0]?.id || ''}', '${state.hariTerpilih}')" class="px-3.5 py-2 rounded-full bg-white text-blue-900 text-xs font-bold hover:bg-blue-50">
+                + Tambah
+              </button>
+            </div>
+
+            <div class="flex gap-1.5 overflow-x-auto pb-1 sembunyikan-scrollbar">
+              ${DAFTAR_HARI.map((hari) => {
+                const aktif = state.hariTerpilih === hari;
+                const jml = state.jadwalList.filter((j) => j.hari === hari).length;
+                return `
+                  <button type="button" onclick="pilihHariJadwal('${hari}')" class="px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 flex items-center gap-1.5 ${
+                    aktif ? 'bg-white text-blue-900 font-bold' : 'bg-white/10 text-blue-100 hover:bg-white/20'
+                  }">
+                    <span>${hari}</span>
+                    <span class="px-1.5 py-0.2 rounded-full text-[10px] ${
+                      aktif ? 'bg-blue-100 text-blue-900' : 'bg-white/15 text-white'
+                    }">${jml}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </header>
+
+          <div class="px-5 mt-5 space-y-3">
+            <h2 class="text-sm font-bold text-slate-800">Jadwal Hari ${state.hariTerpilih}</h2>
+            ${
+              jadwalHari.length === 0
+                ? `<div class="bg-white border border-dashed border-slate-300 rounded-2xl p-7 text-center">
+                    <p class="text-sm font-semibold text-slate-700">Belum ada jadwal di hari ${state.hariTerpilih}</p>
+                    <p class="text-xs text-slate-400 mt-1 mb-4">Tambahkan jadwal pelajaran untuk hari ini.</p>
+                    <button type="button" onclick="bukaModalJadwal(null, '${state.mapelList[0]?.id || ''}', '${state.hariTerpilih}')" class="px-4 py-2 rounded-xl bg-blue-800 text-white text-xs font-semibold">
+                      + Tambah Jadwal ${state.hariTerpilih}
+                    </button>
+                  </div>`
+                : jadwalHari.map((jdw) => {
+                    const mapel = state.mapelList.find((m) => m.id === jdw.mapelId);
+                    const warna = PILIHAN_WARNA[mapel?.warna ?? 0];
+                    return `
+                      <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between gap-2">
+                        <div onclick="${mapel ? `masukKeMapel('${mapel.id}')` : ''}" class="flex items-start gap-3 flex-1 min-w-0 cursor-pointer">
+                          <div class="w-10 h-10 rounded-xl ${warna.avatar} flex items-center justify-center text-xs font-bold shrink-0">
+                            ${escapeHTML(jdw.jamMulai)}
+                          </div>
+                          <div class="min-w-0">
+                            <div class="text-[11px] font-semibold text-blue-800">
+                              ${escapeHTML(jdw.jamMulai)} - ${escapeHTML(jdw.jamSelesai)} • ${escapeHTML(jdw.ruang)}
+                            </div>
+                            <h3 class="text-sm font-bold text-slate-800 truncate mt-0.5">
+                              ${escapeHTML(mapel?.nama || 'Mata Pelajaran Dihapus')}
+                            </h3>
+                            <p class="text-xs text-slate-500 truncate">${escapeHTML(mapel?.guru || '')}</p>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" onclick="bukaModalJadwal('${jdw.id}', '${jdw.mapelId}', '${jdw.hari}')" class="p-2 rounded-lg hover:bg-slate-100 text-xs">✏️</button>
+                          <button type="button" onclick="konfirmasiHapusJadwal('${jdw.id}')" class="p-2 rounded-lg hover:bg-rose-50 text-xs">🗑️</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. TAMPILAN PROFIL & CADANGAN DATA LOKAL
+    // =========================================================================
+    function renderProfilData() {
+      return `
+        <div>
+          <header class="bg-blue-900 text-white px-5 pt-6 pb-7 rounded-b-3xl shadow-md">
+            <h1 class="text-lg font-extrabold">Profil & Penyimpanan Lokal</h1>
+            <p class="text-xs text-blue-200">Semua data tersimpan langsung di perangkat ini</p>
+          </header>
+
+          <div class="px-5 mt-5 space-y-4">
+            <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+              <h2 class="text-sm font-bold text-slate-800">Identitas Siswa</h2>
+              <div>
+                <label class="block text-xs font-medium text-slate-500 mb-1">Nama</label>
+                <input type="text" value="${escapeHTML(state.profil.nama)}" oninput="ubahProfil('nama', this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Kelas</label>
+                  <input type="text" value="${escapeHTML(state.profil.kelas)}" oninput="ubahProfil('kelas', this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-slate-500 mb-1">Sekolah</label>
+                  <input type="text" value="${escapeHTML(state.profil.sekolah)}" oninput="ubahProfil('sekolah', this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+              <h2 class="text-sm font-bold text-slate-800">Backup & Restore Data (JSON)</h2>
+              <p class="text-xs text-slate-500 leading-relaxed">
+                Unduh salinan data teks (mapel, jadwal, catatan, tugas) atau pulihkan dari file JSON lokal.
+              </p>
+              <div class="grid grid-cols-2 gap-2.5">
+                <button type="button" onclick="exportDataJSON()" class="py-2.5 px-3 rounded-xl bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">
+                  ⬇ Export JSON
+                </button>
+                <button type="button" onclick="document.getElementById('input-import-json').click()" class="py-2.5 px-3 rounded-xl bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold hover:bg-slate-200">
+                  ⬆ Import JSON
+                </button>
+                <input id="input-import-json" type="file" accept=".json" onchange="importDataJSON(event)" class="hidden" />
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function ubahProfil(field, nilai) {
+      state.profil[field] = nilai;
+      simpanSemuaStorage();
+    }
+
+    // =========================================================================
+    // 8. OPERASI CRUD MATA PELAJARAN
+    // =========================================================================
+    function bukaModalMapel(mapelId = null) {
+      const dataEdit = mapelId ? state.mapelList.find((m) => m.id === mapelId) : null;
+      state.warnaDraft = dataEdit ? (dataEdit.warna ?? 0) : (state.mapelList.length % PILIHAN_WARNA.length);
+
+      bukaModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">${dataEdit ? 'Ubah Mata Pelajaran' : 'Tambah Mata Pelajaran'}</h3>
+          <button type="button" onclick="tutupModal()" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">✕</button>
+        </div>
+        <form onsubmit="simpanMapel(event, '${dataEdit ? dataEdit.id : ''}')" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Mata Pelajaran *</label>
+            <input id="field-nama-mapel" type="text" value="${escapeHTML(dataEdit?.nama || '')}" placeholder="Contoh: Pemrograman Web" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nama Guru</label>
+            <input id="field-guru-mapel" type="text" value="${escapeHTML(dataEdit?.guru || '')}" placeholder="Contoh: Bapak Budi, S.Kom" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Warna Label</label>
+            <div class="flex flex-wrap gap-2">
+              ${PILIHAN_WARNA.map((w, idx) => `
+                <button type="button" id="pilihan-warna-${idx}" onclick="pilihWarnaMapel(${idx})" class="px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                  state.warnaDraft === idx ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-50 text-slate-700'
+                }">${w.label}</button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button type="button" onclick="tutupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">Simpan</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function pilihWarnaMapel(idx) {
+      state.warnaDraft = idx;
+      PILIHAN_WARNA.forEach((_, i) => {
+        const btn = document.getElementById('pilihan-warna-' + i);
+        if (!btn) return;
+        btn.className = `px-3 py-1.5 rounded-full text-xs font-semibold border ${
+          i === idx ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-slate-50 text-slate-700'
+        }`;
+      });
+    }
+
+    function simpanMapel(event, mapelId) {
+      event.preventDefault();
+      const nama = document.getElementById('field-nama-mapel').value.trim();
+      const guru = document.getElementById('field-guru-mapel').value.trim() || 'Guru Pengampu';
+      if (!nama) {
+        tampilkanNotif('Nama mata pelajaran wajib diisi.');
+        return;
+      }
+
+      if (mapelId) {
+        state.mapelList = state.mapelList.map((m) =>
+          m.id === mapelId ? { ...m, nama, guru, warna: state.warnaDraft } : m
+        );
+        tampilkanNotif('Mata pelajaran diperbarui.');
+      } else {
+        state.mapelList.unshift({
+          id: 'mpl-' + Date.now(),
+          nama,
+          guru,
+          warna: state.warnaDraft
+        });
+        tampilkanNotif('Mata pelajaran ditambahkan.');
+      }
+
+      simpanSemuaStorage();
+      tutupModal();
+      renderAplikasi();
+    }
+
+    function konfirmasiHapusMapel(mapelId) {
+      const mapel = state.mapelList.find((m) => m.id === mapelId);
+      if (!mapel) return;
+
+      bukaModal(`
+        <div class="space-y-4">
+          <h3 class="text-base font-bold text-slate-900">Hapus Mata Pelajaran?</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Menghapus <strong>${escapeHTML(mapel.nama)}</strong> akan ikut menghapus jadwal, catatan, foto, dan tugas terkait.
+          </p>
+          <div class="flex gap-2.5">
+            <button type="button" onclick="tutupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+            <button type="button" onclick="eksekusiHapusMapel('${mapelId}')" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">Ya, Hapus</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function eksekusiHapusMapel(mapelId) {
+      const catatanTerkait = state.catatanList.filter((c) => c.mapelId === mapelId);
+      for (const ctt of catatanTerkait) {
+        if (ctt.fotoId) {
+          await hapusFotoLokal(ctt.fotoId);
+        }
+      }
+
+      state.mapelList = state.mapelList.filter((m) => m.id !== mapelId);
+      state.jadwalList = state.jadwalList.filter((j) => j.mapelId !== mapelId);
+      state.catatanList = state.catatanList.filter((c) => c.mapelId !== mapelId);
+      state.tugasList = state.tugasList.filter((t) => t.mapelId !== mapelId);
+
+      if (state.mapelTerpilihId === mapelId) {
+        state.mapelTerpilihId = null;
+      }
+
+      simpanSemuaStorage();
+      tutupModal();
+      tampilkanNotif('Mata pelajaran dihapus.');
+      renderAplikasi();
+    }
+
+    // =========================================================================
+    // 9. OPERASI CRUD JADWAL PELAJARAN
+    // =========================================================================
+    function bukaModalJadwal(jadwalId = null, mapelBawaan = '', hariBawaan = 'Senin') {
+      if (state.mapelList.length === 0) {
+        tampilkanNotif('Tambahkan mata pelajaran terlebih dahulu.');
+        return;
+      }
+
+      const dataEdit = jadwalId ? state.jadwalList.find((j) => j.id === jadwalId) : null;
+      const idMapelAktif = dataEdit ? dataEdit.mapelId : (mapelBawaan || state.mapelList[0].id);
+      const hariAktif = dataEdit ? dataEdit.hari : (hariBawaan || 'Senin');
+
+      bukaModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">${dataEdit ? 'Ubah Jadwal Pelajaran' : 'Tambah Jadwal Pelajaran'}</h3>
+          <button type="button" onclick="tutupModal()" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">✕</button>
+        </div>
+        <form onsubmit="simpanJadwal(event, '${dataEdit ? dataEdit.id : ''}')" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Mata Pelajaran</label>
+            <select id="field-jad-mapel" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs bg-white">
+              ${state.mapelList.map((m) => `
+                <option value="${m.id}" ${m.id === idMapelAktif ? 'selected' : ''}>${escapeHTML(m.nama)}</option>
+              `).join('')}
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Hari</label>
+              <select id="field-jad-hari" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs bg-white">
+                ${DAFTAR_HARI.map((h) => `
+                  <option value="${h}" ${h === hariAktif ? 'selected' : ''}>${h}</option>
+                `).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Ruangan</label>
+              <input id="field-jad-ruang" type="text" value="${escapeHTML(dataEdit?.ruang || '')}" placeholder="Lab / Ruang" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Jam Mulai</label>
+              <input id="field-jad-mulai" type="time" value="${escapeHTML(dataEdit?.jamMulai || '07:30')}" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Jam Selesai</label>
+              <input id="field-jad-selesai" type="time" value="${escapeHTML(dataEdit?.jamSelesai || '09:00')}" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+            </div>
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button type="button" onclick="tutupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">Simpan</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function simpanJadwal(event, jadwalId) {
+      event.preventDefault();
+      const mapelId = document.getElementById('field-jad-mapel').value;
+      const hari = document.getElementById('field-jad-hari').value;
+      const ruang = document.getElementById('field-jad-ruang').value.trim() || 'Ruang Kelas';
+      const jamMulai = document.getElementById('field-jad-mulai').value;
+      const jamSelesai = document.getElementById('field-jad-selesai').value;
+
+      if (jamSelesai <= jamMulai) {
+        tampilkanNotif('Jam selesai harus lebih akhir dari jam mulai.');
+        return;
+      }
+
+      if (jadwalId) {
+        state.jadwalList = state.jadwalList.map((j) =>
+          j.id === jadwalId ? { ...j, mapelId, hari, ruang, jamMulai, jamSelesai } : j
+        );
+        tampilkanNotif('Jadwal berhasil diubah.');
+      } else {
+        state.jadwalList.push({
+          id: 'jdw-' + Date.now(),
+          mapelId,
+          hari,
+          ruang,
+          jamMulai,
+          jamSelesai
+        });
+        tampilkanNotif('Jadwal berhasil ditambahkan.');
+      }
+
+      state.hariTerpilih = hari;
+      simpanSemuaStorage();
+      tutupModal();
+      renderAplikasi();
+    }
+
+    function konfirmasiHapusJadwal(jadwalId) {
+      const jdw = state.jadwalList.find((j) => j.id === jadwalId);
+      if (!jdw) return;
+      const mapel = state.mapelList.find((m) => m.id === jdw.mapelId);
+
+      bukaModal(`
+        <div class="space-y-4">
+          <h3 class="text-base font-bold text-slate-900">Hapus Jadwal?</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Hapus jadwal <strong>${escapeHTML(mapel?.nama || 'pelajaran')}</strong> pada hari ${escapeHTML(jdw.hari)} (${escapeHTML(jdw.jamMulai)} - ${escapeHTML(jdw.jamSelesai)})?
+          </p>
+          <div class="flex gap-2.5">
+            <button type="button" onclick="tutupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+            <button type="button" onclick="eksekusiHapusJadwal('${jadwalId}')" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">Ya, Hapus</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function eksekusiHapusJadwal(jadwalId) {
+      state.jadwalList = state.jadwalList.filter((j) => j.id !== jadwalId);
+      simpanSemuaStorage();
+      tutupModal();
+      tampilkanNotif('Jadwal dihapus.');
+      renderAplikasi();
+    }
+
+    // =========================================================================
+    // 10. OPERASI CRUD CATATAN + FOTO LOKAL
+    // =========================================================================
+    async function bukaModalCatatan(mapelId, catatanId = null) {
+      const dataEdit = catatanId ? state.catatanList.find((c) => c.id === catatanId) : null;
+      state.fotoDraftDataUrl = null;
+      state.hapusFotoLama = false;
+
+      let fotoLamaUrl = null;
+      if (dataEdit && dataEdit.fotoId) {
+        fotoLamaUrl = await ambilFotoLokal(dataEdit.fotoId);
+      }
+
+      const tanggalHariIni = new Date().toISOString().split('T')[0];
+
+      bukaModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">${dataEdit ? 'Ubah Catatan' : 'Tambah Catatan'}</h3>
+          <button type="button" onclick="tutupModal()" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">✕</button>
+        </div>
+        <form onsubmit="simpanCatatan(event, '${mapelId}', '${dataEdit ? dataEdit.id : ''}')" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Judul Catatan *</label>
+            <input id="field-ctt-judul" type="text" value="${escapeHTML(dataEdit?.judul || '')}" placeholder="Contoh: Rangkuman Bab 2" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal</label>
+            <input id="field-ctt-tanggal" type="date" value="${escapeHTML(dataEdit?.tanggal || tanggalHariIni)}" class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Isi Catatan</label>
+            <textarea id="field-ctt-isi" rows="4" placeholder="Tulis catatan pelajaran di sini..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs">${escapeHTML(dataEdit?.isi || '')}</textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Foto Catatan / Papan Tulis</label>
+            <div id="area-pratinjau-foto">
+              ${
+                fotoLamaUrl
+                  ? `<div class="space-y-2">
+                      <img src="${fotoLamaUrl}" alt="Pratinjau foto" class="w-full h-40 object-cover rounded-xl border border-slate-200" />
+                      <div class="flex gap-2">
+                        <button type="button" onclick="document.getElementById('field-ctt-foto').click()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700">Ganti Foto</button>
+                        <button type="button" onclick="hapusFotoDiModal()" class="px-3 py-1.5 rounded-lg bg-rose-50 text-xs font-semibold text-rose-600">Hapus Foto</button>
+                      </div>
+                    </div>`
+                  : `<button type="button" onclick="document.getElementById('field-ctt-foto').click()" class="w-full py-5 px-4 border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl text-xs font-semibold text-slate-600">
+                      📷 Pilih Foto dari Perangkat
+                    </button>`
+              }
+            </div>
+            <input id="field-ctt-foto" type="file" accept="image/*" onchange="prosesFileFoto(event)" class="hidden" />
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button type="button" onclick="tutupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">Simpan Catatan</button>
+          </div>
+        </form>
+      `);
+    }
+
+    async function prosesFileFoto(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const area = document.getElementById('area-pratinjau-foto');
+      area.innerHTML = `<div class="py-5 text-center text-xs text-slate-500">Mengompres foto...</div>`;
+
+      try {
+        const terkompres = await kompresGambar(file, 900, 0.72);
+        state.fotoDraftDataUrl = terkompres;
+        state.hapusFotoLama = false;
+
+        area.innerHTML = `
+          <div class="space-y-2">
+            <img src="${terkompres}" alt="Pratinjau foto baru" class="w-full h-40 object-cover rounded-xl border border-slate-200" />
+            <div class="flex gap-2">
+              <button type="button" onclick="document.getElementById('field-ctt-foto').click()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700">Ganti Foto</button>
+              <button type="button" onclick="hapusFotoDiModal()" class="px-3 py-1.5 rounded-lg bg-rose-50 text-xs font-semibold text-rose-600">Hapus Foto</button>
+            </div>
+          </div>
+        `;
+      } catch (err) {
+        console.error('Gagal memproses foto:', err);
+        tampilkanNotif('Gagal memuat foto.');
+        area.innerHTML = `<button type="button" onclick="document.getElementById('field-ctt-foto').click()" class="w-full py-5 px-4 border-2 border-dashed border-slate-300 rounded-2xl text-xs font-semibold text-slate-600">📷 Pilih Foto dari Perangkat</button>`;
+      }
+    }
+
+    function hapusFotoDiModal() {
+      state.fotoDraftDataUrl = null;
+      state.hapusFotoLama = true;
+      document.getElementById('field-ctt-foto').value = '';
+      document.getElementById('area-pratinjau-foto').innerHTML = `
+        <button type="button" onclick="document.getElementById('field-ctt-foto').click()" class="w-full py-5 px-4 border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl text-xs font-semibold text-slate-600">
+          📷 Pilih Foto dari Perangkat
+        </button>
+      `;
+    }
+
+    async function simpanCatatan(event, mapelId, catatanId) {
+      event.preventDefault();
+      const judul = document.getElementById('field-ctt-judul').value.trim();
+      const tanggal = document.getElementById('field-ctt-tanggal').value || new Date().toISOString().split('T')[0];
+      const isi = document.getElementById('field-ctt-isi').value.trim();
+
+      if (!judul) {
+        tampilkanNotif('Judul catatan wajib diisi.');
+        return;
+      }
+
+      const dataLama = catatanId ? state.catatanList.find((c) => c.id === catatanId) : null;
+      let fotoIdAkhir = dataLama?.fotoId || null;
+
+      if (state.hapusFotoLama && fotoIdAkhir) {
+        await hapusFotoLokal(fotoIdAkhir);
+        fotoIdAkhir = null;
+      }
+
+      if (state.fotoDraftDataUrl) {
+        const idFotoBaru = fotoIdAkhir || ('foto-' + Date.now());
+        const tersimpan = await simpanFotoLokal(idFotoBaru, state.fotoDraftDataUrl);
+        if (tersimpan) {
+          fotoIdAkhir = idFotoBaru;
+        }
+      }
+
+      if (dataLama) {
+        state.catatanList = state.catatanList.map((c) =>
+          c.id === catatanId ? { ...c, judul, tanggal, isi, fotoId: fotoIdAkhir } : c
+        );
+        tampilkanNotif('Catatan diperbarui.');
+      } else {
+        state.catatanList.unshift({
+          id: 'ctt-' + Date.now(),
+          mapelId,
+          judul,
+          tanggal,
+          isi,
+          fotoId: fotoIdAkhir
+        });
+        tampilkanNotif('Catatan disimpan.');
+      }
+
+      simpanSemuaStorage();
+      tutupModal();
+      renderAplikasi();
+    }
+
+    function konfirmasiHapusCatatan(catatanId) {
+      const ctt = state.catatanList.find((c) => c.id === catatanId);
+      if (!ctt) return;
+
+      bukaModal(`
+        <div class="space-y-4">
+          <h3 class="text-base font-bold text-slate-900">Hapus Catatan?</h3>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Catatan <strong>${escapeHTML(ctt.judul)}</strong> beserta foto lampirannya akan dihapus.
+          </p>
+          <div class="flex gap-2.5">
+            <button type="button" onclick="tutupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+            <button type="button" onclick="eksekusiHapusCatatan('${catatanId}')" class="flex-1 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">Ya, Hapus</button>
+          </div>
+        </div>
+      `);
+    }
+
+    async function eksekusiHapusCatatan(catatanId) {
+      const ctt = state.catatanList.find((c) => c.id === catatanId);
+      if (ctt && ctt.fotoId) {
+        await hapusFotoLokal(ctt.fotoId);
+      }
+      state.catatanList = state.catatanList.filter((c) => c.id !== catatanId);
+      simpanSemuaStorage();
+      tutupModal();
+      tampilkanNotif('Catatan dihapus.');
+      renderAplikasi();
+    }
+
+    // =========================================================================
+    // 11. OPERASI TUGAS PER MATA PELAJARAN & BACKUP JSON
+    // =========================================================================
+    function bukaModalTugas(mapelId) {
+      bukaModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">Tambah Tugas / PR</h3>
+          <button type="button" onclick="tutupModal()" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500">✕</button>
+        </div>
+        <form onsubmit="simpanTugas(event, '${mapelId}')" class="space-y-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Deskripsi Tugas *</label>
+            <input id="field-tgs-judul" type="text" placeholder="Contoh: Kerjakan latihan soal halaman 12" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs" />
+          </div>
+          <div class="flex gap-2.5 pt-2">
+            <button type="button" onclick="tutupModal()" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600">Batal</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-xl bg-blue-800 text-white text-xs font-semibold hover:bg-blue-900">Simpan</button>
+          </div>
+        </form>
+      `);
+    }
+
+    function simpanTugas(event, mapelId) {
+      event.preventDefault();
+      const judul = document.getElementById('field-tgs-judul').value.trim();
+      if (!judul) return;
+
+      state.tugasList.unshift({
+        id: 'tgs-' + Date.now(),
+        mapelId,
+        judul,
+        selesai: false
+      });
+
+      simpanSemuaStorage();
+      tutupModal();
+      tampilkanNotif('Tugas ditambahkan.');
+      renderAplikasi();
+    }
+
+    function toggleStatusTugas(tugasId) {
+      state.tugasList = state.tugasList.map((t) =>
+        t.id === tugasId ? { ...t, selesai: !t.selesai } : t
+      );
+      simpanSemuaStorage();
+      renderAplikasi();
+    }
+
+    function hapusTugas(tugasId) {
+      state.tugasList = state.tugasList.filter((t) => t.id !== tugasId);
+      simpanSemuaStorage();
+      tampilkanNotif('Tugas dihapus.');
+      renderAplikasi();
+    }
+
+    function exportDataJSON() {
+      const paket = {
+        aplikasi: 'SakuMapel',
+        diunduhPada: new Date().toISOString(),
+        profil: state.profil,
+        mapelList: state.mapelList,
+        jadwalList: state.jadwalList,
+        catatanList: state.catatanList,
+        tugasList: state.tugasList
+      };
+      const blob = new Blob([JSON.stringify(paket, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const tautan = document.createElement('a');
+      tautan.href = url;
+      tautan.download = `sakumapel-backup-${new Date().toISOString().split('T')[0]}.json`;
+      tautan.click();
+      URL.revokeObjectURL(url);
+      tampilkanNotif('File backup JSON diunduh.');
+    }
+
+    function importDataJSON(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = JSON.parse(e.target.result);
+          if (Array.isArray(data.mapelList) && Array.isArray(data.jadwalList) && Array.isArray(data.catatanList)) {
+            if (data.profil) state.profil = data.profil;
+            state.mapelList = data.mapelList;
+            state.jadwalList = data.jadwalList;
+            state.catatanList = data.catatanList;
+            if (Array.isArray(data.tugasList)) state.tugasList = data.tugasList;
+            simpanSemuaStorage();
+            renderAplikasi();
+            tampilkanNotif('Data berhasil dipulihkan.');
+          } else {
+            tampilkanNotif('Format file JSON tidak sesuai.');
+          }
+        } catch (err) {
+          console.error('Gagal import JSON:', err);
+          tampilkanNotif('File JSON tidak valid.');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // =========================================================================
+    // 12. INISIALISASI APLIKASI SAAT HALAMAN DIMUAT
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      renderAplikasi();
+      setTimeout(() => {
+        const splash = document.getElementById('layar-splash');
+        if (splash) {
+          splash.classList.add('hidden');
+        }
+      }, 900);
+    });
+  </script>
+</body>
+</html>
